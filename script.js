@@ -1,173 +1,129 @@
-document.documentElement.classList.add("js");
+const header = document.querySelector(".masthead");
+const toggle = header.querySelector(".menu-button");
+const menu = header.querySelector("nav");
+const links = [...header.querySelectorAll("nav a, .button")];
+const sections = links.map(link => document.querySelector(link.hash));
 
-const body = document.body;
-const navToggle = document.querySelector(".nav-toggle");
-const siteNav = document.querySelector(".site-nav");
-const navLinks = Array.from(document.querySelectorAll(".site-nav a"));
-const scrollLine = document.querySelector("[data-scroll-line]");
-
-const closeNavigation = () => {
-  if (!navToggle || !siteNav) return;
-  siteNav.classList.remove("is-open");
-  navToggle.setAttribute("aria-expanded", "false");
-  navToggle.setAttribute("aria-label", "Abrir menú");
-  body.classList.remove("nav-open");
-};
-
-if (navToggle && siteNav) {
-  navToggle.addEventListener("click", () => {
-    const isOpen = siteNav.classList.toggle("is-open");
-    navToggle.setAttribute("aria-expanded", String(isOpen));
-    navToggle.setAttribute("aria-label", isOpen ? "Cerrar menú" : "Abrir menú");
-    body.classList.toggle("nav-open", isOpen);
-  });
-
-  navLinks.forEach((link) => link.addEventListener("click", closeNavigation));
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeNavigation();
-  });
+function setMenu(open) {
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Cerrar menú" : "Abrir menú");
 }
 
-let scrollTicking = false;
-
-const paintScrollProgress = () => {
-  if (scrollLine) {
-    const height = document.documentElement.scrollHeight - window.innerHeight;
-    const ratio = height > 0 ? window.scrollY / height : 0;
-    scrollLine.style.transform = `scaleX(${Math.min(Math.max(ratio, 0), 1)})`;
+toggle.hidden = false;
+toggle.addEventListener("click", () => setMenu(toggle.getAttribute("aria-expanded") !== "true"));
+document.addEventListener("click", event => {
+  if (!toggle.contains(event.target)) setMenu(false);
+});
+document.addEventListener("focusin", event => {
+  if (!header.contains(event.target)) setMenu(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+    setMenu(false);
+    toggle.focus();
   }
-  scrollTicking = false;
-};
+});
+window.matchMedia("(max-width: 700px)").addEventListener("change", () => setMenu(false));
 
-const requestScrollPaint = () => {
-  if (scrollTicking) return;
-  scrollTicking = true;
-  window.requestAnimationFrame(paintScrollProgress);
-};
-
-paintScrollProgress();
-window.addEventListener("scroll", requestScrollPaint, { passive: true });
-window.addEventListener("resize", requestScrollPaint);
-
-const revealItems = document.querySelectorAll("[data-reveal]");
-
-if ("IntersectionObserver" in window) {
-  const revealObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        revealObserver.unobserve(entry.target);
-      });
-    },
-    { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
-  );
-
-  revealItems.forEach((item) => revealObserver.observe(item));
-} else {
-  revealItems.forEach((item) => item.classList.add("is-visible"));
+// La sección de contacto puede ser más baja que la ventana.
+let current = -1;
+function markSection() {
+  const cutoff = header.offsetHeight + Math.min(140, window.innerHeight * 0.18);
+  const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+  const index = atEnd
+    ? sections.length - 1
+    : sections.findLastIndex(section => section.getBoundingClientRect().top <= cutoff);
+  if (index === current) return;
+  current = index;
+  links.forEach((link, i) => {
+    if (i === current) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  });
 }
 
-const sections = Array.from(document.querySelectorAll("main section[id]"));
+markSection();
+window.addEventListener("scroll", markSection, { passive: true });
+window.addEventListener("resize", markSection);
 
-if ("IntersectionObserver" in window && sections.length) {
-  const sectionObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        const target = `#${entry.target.id}`;
-        navLinks.forEach((link) => {
-          const isActive = link.getAttribute("href") === target;
-          link.classList.toggle("active", isActive);
-          if (isActive) link.setAttribute("aria-current", "location");
-          else link.removeAttribute("aria-current");
-        });
-      });
-    },
-    { rootMargin: "-42% 0px -48% 0px", threshold: 0.01 }
-  );
-
-  sections.forEach((section) => sectionObserver.observe(section));
+const copyButton = document.querySelector(".copy");
+const copyResult = document.querySelector(".copy-result");
+if (navigator.clipboard?.writeText) {
+  copyButton.hidden = false;
+  let timer;
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.querySelector(".email-line a").textContent);
+      copyResult.textContent = "Correo copiado";
+    } catch {
+      copyResult.textContent = "Selecciona la dirección para copiarla.";
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { copyResult.textContent = ""; }, 3000);
+  });
 }
 
-const contactForm = document.getElementById("contactForm");
-const localHosts = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
-const cooldownMs = 90 * 1000;
+const form = document.querySelector("#contactForm");
+const button = form.querySelector("button");
+const label = button.querySelector("span");
+const statusLine = form.querySelector(".form-status");
 const storageKey = "portfolio-contact-last-submit";
+const local = location.protocol === "file:" ||
+  ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(location.hostname);
 
-const readLastSubmit = () => {
+function lastSubmit() {
   try {
-    return Number(window.localStorage.getItem(storageKey)) || 0;
+    return Number(localStorage.getItem(storageKey)) || 0;
   } catch {
     return 0;
   }
-};
-
-const saveLastSubmit = (value) => {
-  try {
-    window.localStorage.setItem(storageKey, String(value));
-  } catch {
-    // El formulario también funciona si el navegador bloquea localStorage.
-  }
-};
-
-if (contactForm) {
-  const button = contactForm.querySelector("button[type='submit']");
-  const status = contactForm.querySelector(".form-status");
-  const endpoint = contactForm.getAttribute("action");
-
-  contactForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!button || !status || !endpoint) return;
-
-    const data = new FormData(contactForm);
-    const honeypot = String(data.get("_gotcha") || "").trim();
-    const isLocal =
-      window.location.protocol === "file:" || localHosts.has(window.location.hostname);
-
-    if (honeypot) {
-      contactForm.reset();
-      status.textContent = "Mensaje enviado. Gracias por escribir.";
-      return;
-    }
-
-    if (isLocal) {
-      contactForm.reset();
-      status.textContent = "Prueba local completada: no se ha enviado ningún dato.";
-      return;
-    }
-
-    const now = Date.now();
-    const waitMs = cooldownMs - (now - readLastSubmit());
-
-    if (waitMs > 0) {
-      status.textContent = `Espera ${Math.ceil(waitMs / 1000)} s antes de volver a enviar.`;
-      return;
-    }
-
-    button.disabled = true;
-    button.firstChild.textContent = "Enviando… ";
-    status.textContent = "";
-
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        body: data,
-        headers: { Accept: "application/json" },
-      });
-
-      if (!response.ok) throw new Error(`Formspree respondió ${response.status}`);
-
-      contactForm.reset();
-      saveLastSubmit(now);
-      status.textContent = "Mensaje enviado. Gracias por escribir.";
-    } catch (error) {
-      console.error(error);
-      status.textContent = "No se pudo enviar. También puedes escribirme por email.";
-    } finally {
-      button.disabled = false;
-      button.firstChild.textContent = "Enviar mensaje ";
-    }
-  });
 }
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (button.disabled) return;
+  const data = new FormData(form);
+  if (data.get("_gotcha")) {
+    form.reset();
+    statusLine.textContent = "Gracias por escribir.";
+    return;
+  }
+  if (!data.get("name").trim() || !data.get("message").trim()) {
+    statusLine.textContent = "Escribe tu nombre y un mensaje.";
+    return;
+  }
+  if (local) {
+    statusLine.textContent = "Prueba local completada. No se ha enviado ningún dato.";
+    form.reset();
+    return;
+  }
+  const remaining = lastSubmit() + 90000 - Date.now();
+  if (remaining > 0) {
+    statusLine.textContent = `Espera ${Math.ceil(remaining / 1000)} s antes de volver a enviar.`;
+    return;
+  }
+
+  button.disabled = true;
+  label.textContent = "Enviando…";
+  statusLine.textContent = "";
+  try {
+    const response = await fetch(form.action, {
+      method: "POST",
+      body: data,
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error("Error de envío");
+    form.reset();
+    statusLine.textContent = "Mensaje enviado. Gracias por escribir.";
+    try {
+      localStorage.setItem(storageKey, String(Date.now()));
+    } catch {
+      // Un navegador con almacenamiento bloqueado puede enviar el formulario.
+    }
+  } catch {
+    statusLine.textContent = "No se pudo confirmar el envío. También puedes escribirme por correo.";
+  } finally {
+    button.disabled = false;
+    label.textContent = "Enviar mensaje";
+  }
+});
